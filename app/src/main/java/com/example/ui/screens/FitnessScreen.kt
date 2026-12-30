@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import com.example.data.model.ResetDateUtils
 import com.example.ui.components.PhaseTag
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.state.rememberTodayDateKey
 import java.util.Locale
 
 @Composable
@@ -62,17 +64,24 @@ fun FitnessScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
-    val last7Keys = remember { ResetDateUtils.recentDateKeys(7).toSet() }
+    val todayKey = rememberTodayDateKey()
+    val last7Keys = remember(todayKey) { ResetDateUtils.recentDateKeys(7).toSet() }
     val todayMinutes = remember(logs, todayKey) {
         logs.filter { it.dateKey == todayKey }.sumOf { it.durationMinutes.toInt() }
     }
     val weeklyLogs = remember(logs, last7Keys) { logs.filter { it.dateKey in last7Keys } }
     val weeklyMinutes = remember(weeklyLogs) { weeklyLogs.sumOf { it.durationMinutes.toInt() } }
     val weeklyDistance = remember(weeklyLogs) { weeklyLogs.sumOf { it.distanceKm ?: 0.0 } }
-    val sortedLogs = remember(logs) { logs.sortedByDescending { it.dateKey } }
+    val sortedLogs = remember(logs) {
+        logs.sortedWith(
+            compareByDescending<FitnessLog> { it.dateKey }
+                .thenByDescending { it.createdAt?.seconds ?: 0L }
+                .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+        )
+    }
 
     var showDialog by remember { mutableStateOf(false) }
+    var deletingLog by remember { mutableStateOf<FitnessLog?>(null) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -173,7 +182,10 @@ fun FitnessScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { onDeleteLog(log.id) }) {
+                            IconButton(
+                                onClick = { deletingLog = log },
+                                modifier = Modifier.testTag("fitness_delete_${log.id}"),
+                            ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete activity",
@@ -203,6 +215,33 @@ fun FitnessScreen(
             onSave = { type, title, mins, dist, notes ->
                 onAddLog(type, title, mins, dist, notes)
                 showDialog = false
+            },
+        )
+    }
+
+    deletingLog?.let { log ->
+        AlertDialog(
+            onDismissRequest = { deletingLog = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Delete activity log?") },
+            text = {
+                Text(
+                    "Remove \"${log.title}\" (${ResetDateUtils.formatMinutes(log.durationMinutes.toInt())}) from your history?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteLog(log.id)
+                        deletingLog = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_fitness_button"),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingLog = null }) { Text("Cancel") }
             },
         )
     }
@@ -239,6 +278,7 @@ private fun FitnessLogDialog(
                         val active = type == selectedType
                         Surface(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable {
                                     selectedType = type

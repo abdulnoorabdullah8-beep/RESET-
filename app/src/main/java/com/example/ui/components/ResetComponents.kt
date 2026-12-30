@@ -20,10 +20,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -43,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.model.SyncFailureKind
+import com.example.data.model.TrackerSyncBanner
 
 @Composable
 fun ResetCard(
@@ -109,6 +118,7 @@ fun SyncStatusChip(
 
     Surface(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(999.dp))
             .clickable(onClick = onClick)
             .testTag("sync_status_chip"),
@@ -352,6 +362,115 @@ fun SectionHeaderRow(
         if (trailing != null) {
             Spacer(modifier = Modifier.width(8.dp))
             trailing()
+        }
+    }
+}
+
+@Composable
+fun SyncStatusBannerCard(
+    banner: TrackerSyncBanner,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        banner.errorKind != null -> {
+            val isOffline = banner.errorKind == SyncFailureKind.NETWORK_OFFLINE
+            val accent = if (isOffline) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("sync_error_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = accent.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isOffline) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = banner.errorMessage ?: "Sync error occurred.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onRetry,
+                        modifier = Modifier.testTag("sync_retry_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.sync_retry_action),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accent,
+                        )
+                    }
+                }
+            }
+        }
+        banner.isLoading -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("sync_loading_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.sync_banner_loading),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    )
+                }
+            }
+        }
+        banner.isOfflineCache || banner.hasPendingWrites -> {
+            val isOffline = banner.isOfflineCache
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag(if (isOffline) "sync_offline_banner" else "sync_pending_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isOffline) Icons.Rounded.CloudOff else Icons.Rounded.Sync,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isOffline) R.string.sync_banner_offline else R.string.sync_banner_pending
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

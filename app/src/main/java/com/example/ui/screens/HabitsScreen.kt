@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -52,6 +53,7 @@ import com.example.data.model.HabitCompletion
 import com.example.data.model.ResetDateUtils
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.state.rememberTodayDateKey
 
 @Composable
 fun HabitsScreen(
@@ -64,9 +66,9 @@ fun HabitsScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
-    val todayIso = remember { ResetDateUtils.isoDayOfWeek() }
-    val last7Days = remember { ResetDateUtils.recentDateKeys(7) }
+    val todayKey = rememberTodayDateKey()
+    val todayIso = remember(todayKey) { ResetDateUtils.isoDayOfWeekForDateKey(todayKey) }
+    val last7Days = remember(todayKey) { ResetDateUtils.recentDateKeys(7) }
     val completedKeys = remember(completions) { completions.map { "${it.habitId}_${it.dateKey}" }.toSet() }
 
     val activeHabits = remember(habits) { habits.filter { it.active } }
@@ -78,6 +80,7 @@ fun HabitsScreen(
     }
 
     var editingHabit by remember { mutableStateOf<Habit?>(null) }
+    var deletingHabit by remember { mutableStateOf<Habit?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -219,10 +222,13 @@ fun HabitsScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = {
-                                    editingHabit = habit
-                                    showEditor = true
-                                }) {
+                                IconButton(
+                                    onClick = {
+                                        editingHabit = habit
+                                        showEditor = true
+                                    },
+                                    modifier = Modifier.testTag("habit_edit_${habit.id}"),
+                                ) {
                                     Icon(
                                         Icons.Rounded.Edit,
                                         contentDescription = "Edit habit",
@@ -230,7 +236,10 @@ fun HabitsScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { onDeleteHabit(habit.id) }) {
+                                IconButton(
+                                    onClick = { deletingHabit = habit },
+                                    modifier = Modifier.testTag("habit_delete_${habit.id}"),
+                                ) {
                                     Icon(
                                         Icons.Rounded.DeleteOutline,
                                         contentDescription = "Delete habit",
@@ -296,6 +305,35 @@ fun HabitsScreen(
             },
         )
     }
+
+    deletingHabit?.let { habit ->
+        AlertDialog(
+            onDismissRequest = { deletingHabit = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Delete habit?") },
+            text = {
+                Text(
+                    "\"${habit.title}\" and its completion history will be removed from your synced account.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteHabit(habit.id)
+                        deletingHabit = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_habit_button"),
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingHabit = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -345,6 +383,7 @@ private fun HabitEditorDialog(
                         val active = iso in selectedDays
                         Box(
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(

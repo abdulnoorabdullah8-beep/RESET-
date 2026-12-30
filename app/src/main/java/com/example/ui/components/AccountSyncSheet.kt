@@ -11,15 +11,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,12 +34,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,6 +67,11 @@ fun AccountSyncSheet(
     onSaveGoals: (sleepGoalMinutes: Long, dailyStudyGoalMinutes: Long) -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit,
+    onExportData: (() -> Unit)? = null,
+    onDeleteAccount: (() -> Unit)? = null,
+    isExportingData: Boolean = false,
+    isDeletingAccount: Boolean = false,
+    privacyError: String? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val loadedProfile = (profileState as? ProfileUiState.Success)?.profile
@@ -69,6 +82,7 @@ fun AccountSyncSheet(
     var studyGoalMinutes by remember(loadedProfile?.dailyStudyGoalMinutes) {
         mutableLongStateOf(loadedProfile?.dailyStudyGoalMinutes ?: UserProfile.DEFAULT_STUDY_GOAL_MINUTES)
     }
+    var showDeleteDialog by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -79,6 +93,7 @@ fun AccountSyncSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -245,9 +260,88 @@ fun AccountSyncSheet(
                 }
             }
 
+            if (onExportData != null || onDeleteAccount != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "PRIVACY & DATA",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (privacyError != null) {
+                        Text(
+                            text = privacyError,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    if (onExportData != null) {
+                        OutlinedButton(
+                            onClick = onExportData,
+                            enabled = !isExportingData && !isDeletingAccount,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("export_data_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            if (isExportingData) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    text = stringResource(R.string.account_export_data),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                        }
+                    }
+                    if (onDeleteAccount != null) {
+                        TextButton(
+                            onClick = { showDeleteDialog = true },
+                            enabled = !isDeletingAccount && !isExportingData,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("delete_account_button"),
+                        ) {
+                            if (isDeletingAccount) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = MaterialTheme.colorScheme.error,
+                                    strokeWidth = 2.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteForever,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(6.dp))
+                                Text(
+                                    text = stringResource(R.string.account_delete_account),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Sign out button
             OutlinedButton(
                 onClick = onSignOut,
+                enabled = !isDeletingAccount,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -255,7 +349,7 @@ fun AccountSyncSheet(
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             ) {
                 Icon(
@@ -271,6 +365,63 @@ fun AccountSyncSheet(
             }
         }
     }
+
+    if (showDeleteDialog && onDeleteAccount != null) {
+        DeleteAccountConfirmationDialog(
+            onDismiss = { showDeleteDialog = false },
+            onConfirm = {
+                showDeleteDialog = false
+                onDeleteAccount()
+            },
+        )
+    }
+}
+
+@Composable
+private fun DeleteAccountConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    var confirmText by remember { mutableStateOf("") }
+    val confirmed = confirmText.trim().equals("DELETE", ignoreCase = false)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Delete account permanently?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "You will be asked to re-verify with Google. All habits, completions, study logs, fitness logs, sleep logs, and private mindset entries will be permanently erased before removing your login.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = confirmText,
+                    onValueChange = { if (it.length <= 12) confirmText = it },
+                    label = { Text("Type DELETE to confirm") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("delete_account_confirm_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                enabled = confirmed,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+                modifier = Modifier.testTag("confirm_delete_account_button"),
+            ) {
+                Text("Delete permanently")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable

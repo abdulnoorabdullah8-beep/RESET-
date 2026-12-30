@@ -156,3 +156,92 @@ fun signOut(
         }
     }
 }
+
+/**
+ * Re-authenticates the current user via Google Sign-In, runs [deleteCloudData] recursively
+ * across Firestore subcollections and the profile document, and only then deletes the
+ * Firebase Authentication user record. Never exposes admin credentials on the client.
+ */
+fun reauthenticateAndDeleteAccount(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    deleteCloudData: suspend (uid: String) -> Result<Unit>,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    onCancelled: () -> Unit = {},
+) {
+    val user = Firebase.auth.currentUser ?: run {
+        onError("You must be signed in to delete your account.")
+        return
+    }
+    val expectedUid = user.uid
+    val activity = context.findActivity() ?: run {
+        onError("Unable to verify Google identity without an Activity context.")
+        return
+    }
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        onError("Google Sign-In configuration missing: default_web_client_id not found.")
+        return
+    }
+
+    val reauthOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(reauthOption)
+        .build()
+
+    scope.launch {
+        try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred !is CustomCredential || cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                onError("Could not verify Google account. Account deletion aborted.")
+                return@launch
+            }
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            val authCred = GoogleAuthProvider.getCredential(token, null)
+            user.reauthenticate(authCred).await()
+
+            val latestUid = Firebase.auth.currentUser?.uid
+            if (latestUid != expectedUid) {
+                onError("Google account mismatch. Please sign in with the account you want to delete.")
+                return@launch
+            }
+
+            val dataResult = deleteCloudData(expectedUid)
+            if (dataResult.isFailure) {
+                val msg = dataResult.exceptionOrNull()?.localizedMessage
+                    ?: "Failed to remove all synced records."
+                onError("Account deletion stopped before removing your sign-in: $msg")
+                return@launch
+            }
+
+            withContext(NonCancellable) {
+                try {
+                    user.delete().await()
+                } catch (e: Exception) {
+                    Log.e(AUTH_TAG, "Cloud data deleted, but Firebase Auth user deletion failed", e)
+                    onError(
+                        "Your synced data was removed, but removing your login failed (${e.localizedMessage ?: "please try again"})."
+                    )
+                    return@withContext
+                }
+                try {
+                    credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w(AUTH_TAG, "Failed to clear credential state after deletion: ${e.message}")
+                }
+                Firebase.auth.signOut()
+                onSuccess()
+            }
+        } catch (e: GetCredentialCancellationException) {
+            onCancelled()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(AUTH_TAG, "Re-authentication for account deletion failed", e)
+            onError(e.localizedMessage ?: "Could not verify your Google account. Nothing was deleted.")
+        }
+    }
+}

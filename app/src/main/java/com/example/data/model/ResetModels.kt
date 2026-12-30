@@ -130,10 +130,27 @@ data class SleepLog(
 )
 
 object ResetDateUtils {
-    private fun formatter(): SimpleDateFormat =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private fun formatter(timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()): SimpleDateFormat =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+            this.timeZone = timeZone
+        }
 
-    fun todayDateKey(): String = formatter().format(Date())
+    private fun noonCalendar(
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Calendar = Calendar.getInstance(timeZone).apply {
+        timeInMillis = nowMillis
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+
+    fun todayDateKey(
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        nowMillis: Long = System.currentTimeMillis(),
+    ): String = formatter(timeZone).format(Date(nowMillis))
 
     /** ISO weekday: 1 = Monday .. 7 = Sunday */
     fun isoDayOfWeek(cal: Calendar = Calendar.getInstance()): Int {
@@ -149,28 +166,92 @@ object ResetDateUtils {
         }
     }
 
-    fun recentDateKeys(days: Int): List<String> {
-        val sdf = formatter()
+    /** Parses YYYY-MM-DD strictly in the given timezone anchored at local noon (DST-safe). */
+    fun isoDayOfWeekForDateKey(
+        dateKey: String,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): Int {
+        val parts = dateKey.split("-")
+        if (parts.size != 3) return 1
+        val year = parts[0].toIntOrNull() ?: return 1
+        val month = parts[1].toIntOrNull() ?: return 1
+        val day = parts[2].toIntOrNull() ?: return 1
+        if (month !in 1..12 || day !in 1..31) return 1
+        val cal = Calendar.getInstance(timeZone).apply {
+            isLenient = false
+            clear()
+            set(year, month - 1, day, 12, 0, 0)
+        }
+        return runCatching { isoDayOfWeek(cal) }.getOrDefault(1)
+    }
+
+    /**
+     * Generates consecutive local calendar date keys ending on [anchorMillis]'s local date.
+     * Stepping from local noon avoids duplicate/skipped dates during DST spring-forward or fall-back.
+     */
+    fun recentDateKeys(
+        days: Int,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        anchorMillis: Long = System.currentTimeMillis(),
+    ): List<String> {
+        if (days <= 0) return emptyList()
+        val sdf = formatter(timeZone)
+        val base = noonCalendar(timeZone, anchorMillis)
         return (days - 1 downTo 0).map { offset ->
-            val cal = Calendar.getInstance()
-            cal.add(Calendar.DAY_OF_YEAR, -offset)
+            val cal = base.clone() as Calendar
+            cal.add(Calendar.DAY_OF_MONTH, -offset)
             sdf.format(cal.time)
         }
     }
 
-    fun shortDayLetter(dateKey: String): String {
+    fun millisUntilNextLocalMidnight(
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Long {
+        val cal = Calendar.getInstance(timeZone).apply {
+            timeInMillis = nowMillis
+            add(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 1)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return (cal.timeInMillis - nowMillis).coerceAtLeast(1_000L)
+    }
+
+    fun shortDayLetter(
+        dateKey: String,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
         return try {
-            val date = formatter().parse(dateKey) ?: return ""
-            SimpleDateFormat("EEEEE", Locale.getDefault()).format(date).uppercase()
+            val parts = dateKey.split("-")
+            if (parts.size != 3) return ""
+            val cal = Calendar.getInstance(timeZone).apply {
+                clear()
+                set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 12, 0, 0)
+            }
+            SimpleDateFormat("EEEEE", Locale.getDefault()).apply {
+                this.timeZone = timeZone
+            }.format(cal.time).uppercase()
         } catch (_: Exception) {
             ""
         }
     }
 
-    fun shortDateLabel(dateKey: String): String {
+    fun shortDateLabel(
+        dateKey: String,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): String {
         return try {
-            val date = formatter().parse(dateKey) ?: return dateKey
-            SimpleDateFormat("MMM d", Locale.getDefault()).format(date)
+            val parts = dateKey.split("-")
+            if (parts.size != 3) return dateKey
+            val cal = Calendar.getInstance(timeZone).apply {
+                clear()
+                set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 12, 0, 0)
+            }
+            SimpleDateFormat("MMM d", Locale.getDefault()).apply {
+                this.timeZone = timeZone
+            }.format(cal.time)
         } catch (_: Exception) {
             dateKey
         }
@@ -188,8 +269,9 @@ object ResetDateUtils {
     }
 
     fun formatMinutes(minutes: Int): String {
-        val hrs = minutes / 60
-        val mins = minutes % 60
+        val safe = minutes.coerceAtLeast(0)
+        val hrs = safe / 60
+        val mins = safe % 60
         return when {
             hrs > 0 && mins > 0 -> "${hrs}h ${mins}m"
             hrs > 0 -> "${hrs}h"
@@ -201,13 +283,20 @@ object ResetDateUtils {
         String.format(Locale.US, "%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
 
     fun formatTimer(elapsedSeconds: Int): String {
-        val mins = elapsedSeconds / 60
-        val secs = elapsedSeconds % 60
-        return String.format(Locale.US, "%02d:%02d", mins, secs)
+        val safe = elapsedSeconds.coerceAtLeast(0)
+        val hrs = safe / 3600
+        val mins = (safe % 3600) / 60
+        val secs = safe % 60
+        return if (hrs > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+        } else {
+            String.format(Locale.US, "%02d:%02d", mins, secs)
+        }
     }
 
     /** Handles cross-midnight sessions (e.g., 23:30 -> 07:15 = 465 min). Returns null if bed == wake. */
     fun computeSleepDurationMinutes(bedHour: Int, bedMin: Int, wakeHour: Int, wakeMin: Int): Int? {
+        if (bedHour !in 0..23 || bedMin !in 0..59 || wakeHour !in 0..23 || wakeMin !in 0..59) return null
         val bedTotal = bedHour * 60 + bedMin
         val wakeTotal = wakeHour * 60 + wakeMin
         if (bedTotal == wakeTotal) return null

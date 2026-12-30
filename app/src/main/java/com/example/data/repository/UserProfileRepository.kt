@@ -103,15 +103,23 @@ class UserProfileRepository(
                 }
                 docRef.set(payload).await()
             } else {
-                val updates = buildMap<String, Any> {
-                    put("displayName", cleanName)
-                    if (cleanEmail != null) put("email", cleanEmail)
-                    if (cleanPhoto != null) put("photoUrl", cleanPhoto)
-                    put("updatedAt", FieldValue.serverTimestamp())
+                val hasStoredPhoto = snapshot.contains("photoUrl") && snapshot.getString("photoUrl") != null
+                val updates = mutableMapOf<String, Any>(
+                    "displayName" to cleanName,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+                if (cleanEmail != null) {
+                    updates["email"] = cleanEmail
+                }
+                if (cleanPhoto != null) {
+                    updates["photoUrl"] = cleanPhoto
+                } else if (hasStoredPhoto) {
+                    updates["photoUrl"] = FieldValue.delete()
                 }
                 val needsSync = snapshot.getString("displayName") != cleanName ||
                     (cleanEmail != null && snapshot.getString("email") != cleanEmail) ||
-                    (cleanPhoto != null && snapshot.getString("photoUrl") != cleanPhoto)
+                    (cleanPhoto != null && snapshot.getString("photoUrl") != cleanPhoto) ||
+                    (cleanPhoto == null && hasStoredPhoto)
                 if (needsSync) {
                     docRef.update(updates).await()
                 }

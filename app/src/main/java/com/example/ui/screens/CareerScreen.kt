@@ -54,6 +54,7 @@ import com.example.ui.components.PhaseTag
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.state.TimerState
+import com.example.ui.state.rememberTodayDateKey
 
 @Composable
 fun CareerScreen(
@@ -69,8 +70,8 @@ fun CareerScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
-    val last7Keys = remember { ResetDateUtils.recentDateKeys(7).toSet() }
+    val todayKey = rememberTodayDateKey()
+    val last7Keys = remember(todayKey) { ResetDateUtils.recentDateKeys(7).toSet() }
     val todayMinutes = remember(sessions, todayKey) {
         sessions.filter { it.dateKey == todayKey }.sumOf { it.durationMinutes.toInt() }
     }
@@ -78,9 +79,16 @@ fun CareerScreen(
         sessions.filter { it.dateKey in last7Keys }.sumOf { it.durationMinutes.toInt() }
     }
     val lessonsCompleted = remember(sessions) { sessions.count { it.lessonCompleted } }
-    val sortedSessions = remember(sessions) { sessions.sortedByDescending { it.dateKey } }
+    val sortedSessions = remember(sessions) {
+        sessions.sortedWith(
+            compareByDescending<StudySession> { it.dateKey }
+                .thenByDescending { it.createdAt?.seconds ?: 0L }
+                .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+        )
+    }
 
     var showLogDialog by remember { mutableStateOf(false) }
+    var deletingSession by remember { mutableStateOf<StudySession?>(null) }
     var dialogSource by remember { mutableStateOf(StudySource.MANUAL) }
     var prefillMinutes by remember { mutableStateOf("30") }
 
@@ -153,7 +161,7 @@ fun CareerScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "$lessonsCompleted lessons completed · Path: Beginner → AWS DevOps (you choose every topic)",
+                        text = "$lessonsCompleted lessons completed all-time · Path: Beginner → AWS DevOps",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -206,11 +214,11 @@ fun CareerScreen(
                                 dialogSource = StudySource.TIMER
                                 showLogDialog = true
                             },
-                            enabled = timerState.elapsedSeconds >= 60,
+                            enabled = timerState.elapsedSeconds >= 60 && !timerState.isSubmitting,
                             modifier = Modifier.height(48.dp).testTag("save_timer_session_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
-                            Text("Save")
+                            Text(if (timerState.isSubmitting) "Saving…" else "Save")
                         }
                     }
                 }
@@ -259,7 +267,10 @@ fun CareerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { onDeleteSession(session.id) }) {
+                            IconButton(
+                                onClick = { deletingSession = session },
+                                modifier = Modifier.testTag("study_delete_${session.id}"),
+                            ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete session",
@@ -291,6 +302,33 @@ fun CareerScreen(
             onSave = { topic, minutes, notes, lessonDone ->
                 onAddSession(topic, minutes, notes, lessonDone, dialogSource)
                 showLogDialog = false
+            },
+        )
+    }
+
+    deletingSession?.let { session ->
+        AlertDialog(
+            onDismissRequest = { deletingSession = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Delete study session?") },
+            text = {
+                Text(
+                    "Remove \"${session.topic}\" (${ResetDateUtils.formatMinutes(session.durationMinutes.toInt())}) from your log?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSession(session.id)
+                        deletingSession = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_study_button"),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingSession = null }) { Text("Cancel") }
             },
         )
     }

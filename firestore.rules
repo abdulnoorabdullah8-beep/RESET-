@@ -161,6 +161,25 @@ service cloud.firestore {
         && isValidTimestamp(data.updatedAt);
     }
 
+    function isValidDeepFocusSession(data, sessionId) {
+      return isValidId(data.sessionId)
+        && sessionId == data.sessionId
+        && data.userId is string
+        && data.userId == request.auth.uid
+        && isValidDateKey(data.dateKey)
+        && data.startTimestamp is timestamp
+        && data.endTimestamp is timestamp
+        && data.endTimestamp >= data.startTimestamp
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 720
+        && data.targetDurationMinutes is int && data.targetDurationMinutes >= 1 && data.targetDurationMinutes <= 720
+        && data.selectedPackages is list && data.selectedPackages.size() <= 200
+        && data.selectedAppCount is int && data.selectedAppCount == data.selectedPackages.size()
+        && data.status is string && data.status in ['COMPLETED', 'INTERRUPTED', 'CANCELLED']
+        && data.callsOnlyEnabled is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
     // ---- Collection rules (strictly owner-isolated) ----
 
     match /users/{userId} {
@@ -325,6 +344,30 @@ service cloud.firestore {
           ]);
 
         allow delete: if isOwner(userId) && isValidDateKey(sleepId);
+      }
+
+      // 7. Deep Focus Sessions (strictly owner-isolated, privacy-minimized package IDs only)
+      match /deep_focus_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(sessionId)
+          && incoming().keys().hasAll([
+            'sessionId', 'userId', 'dateKey', 'startTimestamp', 'endTimestamp',
+            'durationMinutes', 'targetDurationMinutes', 'selectedAppCount',
+            'selectedPackages', 'status', 'callsOnlyEnabled', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'sessionId', 'userId', 'dateKey', 'startTimestamp', 'endTimestamp',
+            'durationMinutes', 'targetDurationMinutes', 'selectedAppCount',
+            'selectedPackages', 'status', 'callsOnlyEnabled', 'createdAt', 'updatedAt'
+          ])
+          && isValidDeepFocusSession(incoming(), sessionId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
       }
     }
   }

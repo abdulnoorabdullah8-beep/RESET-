@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +46,7 @@ import com.example.data.model.SleepLog
 import com.example.ui.components.PhaseTag
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.state.rememberTodayDateKey
 
 @Composable
 fun SleepScreen(
@@ -55,14 +58,15 @@ fun SleepScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
+    val todayKey = rememberTodayDateKey()
     val todayLog = remember(logs, todayKey) { logs.firstOrNull { it.dateKey == todayKey } }
     val sortedLogs = remember(logs) { logs.sortedByDescending { it.dateKey }.take(14) }
-    val last7Keys = remember { ResetDateUtils.recentDateKeys(7).toSet() }
+    val last7Keys = remember(todayKey) { ResetDateUtils.recentDateKeys(7).toSet() }
     val weeklyLogs = remember(logs, last7Keys) { logs.filter { it.dateKey in last7Keys } }
     val weeklyAvg = remember(weeklyLogs) {
         if (weeklyLogs.isEmpty()) 0 else weeklyLogs.sumOf { it.durationMinutes.toInt() } / weeklyLogs.size
     }
+    var deletingSleep by remember { mutableStateOf<SleepLog?>(null) }
 
     var bedHour by remember(todayLog?.dateKey, todayLog?.bedtimeHour) {
         mutableIntStateOf(todayLog?.bedtimeHour?.toInt() ?: 23)
@@ -228,7 +232,10 @@ fun SleepScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(onClick = { onDeleteSleep(log.dateKey) }) {
+                            IconButton(
+                                onClick = { deletingSleep = log },
+                                modifier = Modifier.testTag("sleep_delete_${log.dateKey}"),
+                            ) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
                                     contentDescription = "Delete sleep log",
@@ -237,11 +244,46 @@ fun SleepScreen(
                                 )
                             }
                         }
+                        if (!log.notes.isNullOrBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = log.notes,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
             item { Spacer(Modifier.height(16.dp)) }
         }
+    }
+
+    deletingSleep?.let { log ->
+        AlertDialog(
+            onDismissRequest = { deletingSleep = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Delete sleep log?") },
+            text = {
+                Text(
+                    "Remove the sleep entry for ${ResetDateUtils.shortDateLabel(log.dateKey)} (${ResetDateUtils.formatMinutes(log.durationMinutes.toInt())})?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteSleep(log.dateKey)
+                        deletingSleep = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_sleep_button"),
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingSleep = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 

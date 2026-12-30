@@ -45,20 +45,8 @@ import com.example.data.model.StudySession
 import com.example.ui.components.BarDatum
 import com.example.ui.components.ResetBarChart
 import com.example.ui.components.ResetCard
-import java.text.SimpleDateFormat
-import java.util.Calendar
+import com.example.ui.state.rememberTodayDateKey
 import java.util.Locale
-
-private fun isoWeekdayForKey(dateKey: String): Int {
-    return try {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val parsed = sdf.parse(dateKey) ?: return 1
-        val cal = Calendar.getInstance().apply { time = parsed }
-        ResetDateUtils.isoDayOfWeek(cal)
-    } catch (_: Exception) {
-        1
-    }
-}
 
 @Composable
 fun AnalyticsScreen(
@@ -75,7 +63,8 @@ fun AnalyticsScreen(
 ) {
     BackHandler(onBack = onBack)
     var rangeDays by remember { mutableIntStateOf(7) }
-    val dateKeys = remember(rangeDays) { ResetDateUtils.recentDateKeys(rangeDays) }
+    val todayKey = rememberTodayDateKey()
+    val dateKeys = remember(rangeDays, todayKey) { ResetDateUtils.recentDateKeys(rangeDays) }
     val dateKeySet = remember(dateKeys) { dateKeys.toSet() }
     val activeHabits = remember(habits) { habits.filter { it.active } }
     val completionSet = remember(completions) { completions.map { "${it.habitId}_${it.dateKey}" }.toSet() }
@@ -85,7 +74,7 @@ fun AnalyticsScreen(
         var totalDue = 0
         var totalDone = 0
         val bars = dateKeys.map { key ->
-            val iso = isoWeekdayForKey(key)
+            val iso = ResetDateUtils.isoDayOfWeekForDateKey(key)
             val due = activeHabits.filter { h -> h.scheduleDays.any { it.toInt() == iso } }
             val done = due.count { "${it.id}_$key" in completionSet }
             totalDue += due.size
@@ -217,7 +206,7 @@ fun AnalyticsScreen(
                         SummaryStatCard(
                             label = "DevOps study",
                             value = ResetDateUtils.formatMinutes(studyTotalMinutes),
-                            detail = "$lessonsDoneInRange lessons",
+                            detail = "$lessonsDoneInRange lessons (${rangeDays}d)",
                             modifier = Modifier.weight(1f),
                         )
                     }

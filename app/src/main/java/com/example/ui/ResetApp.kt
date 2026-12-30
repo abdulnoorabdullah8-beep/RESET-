@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.content.Intent
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,19 +72,23 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.R
 import com.example.data.auth.authStateFlow
+import com.example.data.auth.reauthenticateAndDeleteAccount
 import com.example.data.auth.signOut
 import com.example.data.repository.ResetDataRepository
 import com.example.data.repository.UserProfileRepository
+import com.example.data.timer.FocusTimerStore
 import com.example.ui.components.AccountSyncSheet
 import com.example.ui.navigation.ResetDestination
 import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DeepFocusScreen
 import com.example.ui.screens.FitnessScreen
 import com.example.ui.screens.HabitsScreen
 import com.example.ui.screens.MindsetScreen
 import com.example.ui.screens.SleepScreen
+import com.example.ui.state.DeepFocusViewModel
 import com.example.ui.state.ProfileUiState
 import com.example.ui.state.ResetUiState
 import com.example.ui.state.ResetViewModel
@@ -138,15 +144,18 @@ private fun ResetPreviewApp(
 ) {
     var uiState by remember { mutableStateOf(ResetUiState()) }
     var timerState by remember { mutableStateOf(TimerState()) }
+    var previewAccumulatedMs by remember { mutableStateOf(0L) }
+    var previewStartElapsedMs by remember { mutableStateOf(0L) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val signInPrompt = stringResource(R.string.preview_sign_in_prompt)
     val signInAction = stringResource(R.string.preview_sign_in_action)
 
-    LaunchedEffect(timerState.running) {
+    LaunchedEffect(timerState.running, previewStartElapsedMs, previewAccumulatedMs) {
         while (timerState.running) {
-            delay(1000L)
-            timerState = timerState.copy(elapsedSeconds = timerState.elapsedSeconds + 1)
+            val elapsedMs = previewAccumulatedMs + (SystemClock.elapsedRealtime() - previewStartElapsedMs).coerceAtLeast(0L)
+            timerState = timerState.copy(elapsedSeconds = (elapsedMs / 1000L).toInt())
+            delay(500L)
         }
     }
 
@@ -213,13 +222,66 @@ private fun ResetPreviewApp(
                     sessions = emptyList(),
                     dailyGoalMinutes = 60,
                     timerState = timerState,
-                    onStartTimer = { timerState = timerState.copy(running = true) },
-                    onPauseTimer = { timerState = timerState.copy(running = false) },
-                    onResetTimer = { timerState = TimerState() },
+                    onStartTimer = {
+                        if (!timerState.running) {
+                            previewStartElapsedMs = SystemClock.elapsedRealtime()
+                            timerState = timerState.copy(running = true)
+                        }
+                    },
+                    onPauseTimer = {
+                        if (timerState.running) {
+                            previewAccumulatedMs += (SystemClock.elapsedRealtime() - previewStartElapsedMs).coerceAtLeast(0L)
+                            previewStartElapsedMs = 0L
+                            timerState = timerState.copy(
+                                running = false,
+                                elapsedSeconds = (previewAccumulatedMs / 1000L).toInt(),
+                            )
+                        }
+                    },
+                    onResetTimer = {
+                        previewAccumulatedMs = 0L
+                        previewStartElapsedMs = 0L
+                        timerState = TimerState()
+                    },
                     onAddSession = { _, _, _, _, _ -> promptSignIn() },
                     onDeleteSession = { _ -> promptSignIn() },
                     onBack = goHome,
                 )
+                ResetDestination.DeepFocus -> {
+                    val previewFocusVm: DeepFocusViewModel = viewModel(
+                        key = "deep_focus_preview",
+                        factory = viewModelFactory {
+                            initializer {
+                                val app = checkNotNull(this[APPLICATION_KEY])
+                                DeepFocusViewModel(app, repository = null, currentUserId = null)
+                            }
+                        },
+                    )
+                    val focusState by previewFocusVm.uiState.collectAsStateWithLifecycle()
+                    DeepFocusScreen(
+                        uiState = focusState,
+                        onRefreshStatus = previewFocusVm::refreshStatus,
+                        onSelectDuration = previewFocusVm::setDurationMinutes,
+                        onTogglePackage = previewFocusVm::togglePackageSelected,
+                        onSetAllowPause = previewFocusVm::setAllowPause,
+                        onSetCallsOnlyEnabled = previewFocusVm::setCallsOnlyEnabled,
+                        onSetCallerPolicy = previewFocusVm::setCallerPolicy,
+                        onSetAllowRepeatCallers = previewFocusVm::setAllowRepeatCallers,
+                        onSetAllowAlarms = previewFocusVm::setAllowAlarms,
+                        onSetEmergencyContact = previewFocusVm::setEmergencyContact,
+                        onAcceptAccessibilityDisclosure = previewFocusVm::acceptAccessibilityDisclosure,
+                        onStartNow = previewFocusVm::startNow,
+                        onSchedule = previewFocusVm::schedule,
+                        onCancelScheduled = previewFocusVm::cancelScheduled,
+                        onPause = previewFocusVm::pause,
+                        onResume = previewFocusVm::resume,
+                        onEndEarly = previewFocusVm::endEarly,
+                        onDeleteHistory = {},
+                        onBack = goHome,
+                        isPreview = true,
+                        onRequestSignIn = onOpenSignIn,
+                    )
+                }
                 ResetDestination.Fitness -> FitnessScreen(
                     logs = emptyList(),
                     onAddLog = { _, _, _, _, _ -> promptSignIn() },
@@ -277,6 +339,21 @@ private fun ResetAuthenticatedApp(
                 TrackerViewModel(
                     repository = ResetDataRepository(db),
                     currentUserId = uid,
+                    timerStore = FocusTimerStore(app, scopeKey = "user_$uid"),
+                )
+            }
+        },
+    )
+    val deepFocusViewModel: DeepFocusViewModel = viewModel(
+        key = "deep_focus_$uid",
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id))
+                DeepFocusViewModel(
+                    application = app,
+                    repository = ResetDataRepository(db),
+                    currentUserId = uid,
                 )
             }
         },
@@ -291,15 +368,28 @@ private fun ResetAuthenticatedApp(
     val fitnessLogs by trackerViewModel.fitnessLogs.collectAsStateWithLifecycle()
     val sleepLogs by trackerViewModel.sleepLogs.collectAsStateWithLifecycle()
     val timerState by trackerViewModel.timerState.collectAsStateWithLifecycle()
+    val syncBanner by trackerViewModel.syncBanner.collectAsStateWithLifecycle()
+    val deepFocusState by deepFocusViewModel.uiState.collectAsStateWithLifecycle()
     val feedback by trackerViewModel.feedback.collectAsStateWithLifecycle()
     val errorMessage by trackerViewModel.errorMessage.collectAsStateWithLifecycle()
 
+    var isExportingData by remember { mutableStateOf(false) }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    var privacyError by remember { mutableStateOf<String?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(feedback, errorMessage) {
-        val msg = errorMessage ?: feedback
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            trackerViewModel.clearMessages()
+    LaunchedEffect(feedback, errorMessage, deepFocusState.feedback, deepFocusState.error) {
+        val focusMsg = deepFocusState.error ?: deepFocusState.feedback
+        val trackerMsg = errorMessage ?: feedback
+        when {
+            focusMsg != null -> {
+                snackbarHostState.showSnackbar(focusMsg)
+                deepFocusViewModel.clearMessages()
+            }
+            trackerMsg != null -> {
+                snackbarHostState.showSnackbar(trackerMsg)
+                trackerViewModel.clearMessages()
+            }
         }
     }
 
@@ -336,7 +426,12 @@ private fun ResetAuthenticatedApp(
                     sleepLogs = sleepLogs,
                     onToggleHabit = trackerViewModel::toggleHabitCompleted,
                     onNavigate = resetViewModel::navigateTo,
-                    onOpenAccountSheet = { resetViewModel.setAccountSheetVisible(true) },
+                    onOpenAccountSheet = {
+                        privacyError = null
+                        resetViewModel.setAccountSheetVisible(true)
+                    },
+                    syncBanner = syncBanner,
+                    onRetrySync = trackerViewModel::retrySync,
                 )
                 ResetDestination.Habits -> HabitsScreen(
                     habits = habits,
@@ -364,6 +459,27 @@ private fun ResetAuthenticatedApp(
                         trackerViewModel.addStudySession(topic, mins, notes, lessonDone, source)
                     },
                     onDeleteSession = trackerViewModel::deleteStudySession,
+                    onBack = resetViewModel::navigateBackToDashboard,
+                )
+                ResetDestination.DeepFocus -> DeepFocusScreen(
+                    uiState = deepFocusState,
+                    onRefreshStatus = deepFocusViewModel::refreshStatus,
+                    onSelectDuration = deepFocusViewModel::setDurationMinutes,
+                    onTogglePackage = deepFocusViewModel::togglePackageSelected,
+                    onSetAllowPause = deepFocusViewModel::setAllowPause,
+                    onSetCallsOnlyEnabled = deepFocusViewModel::setCallsOnlyEnabled,
+                    onSetCallerPolicy = deepFocusViewModel::setCallerPolicy,
+                    onSetAllowRepeatCallers = deepFocusViewModel::setAllowRepeatCallers,
+                    onSetAllowAlarms = deepFocusViewModel::setAllowAlarms,
+                    onSetEmergencyContact = deepFocusViewModel::setEmergencyContact,
+                    onAcceptAccessibilityDisclosure = deepFocusViewModel::acceptAccessibilityDisclosure,
+                    onStartNow = deepFocusViewModel::startNow,
+                    onSchedule = deepFocusViewModel::schedule,
+                    onCancelScheduled = deepFocusViewModel::cancelScheduled,
+                    onPause = deepFocusViewModel::pause,
+                    onResume = deepFocusViewModel::resume,
+                    onEndEarly = deepFocusViewModel::endEarly,
+                    onDeleteHistory = deepFocusViewModel::deleteHistorySession,
                     onBack = resetViewModel::navigateBackToDashboard,
                 )
                 ResetDestination.Fitness -> FitnessScreen(
@@ -414,7 +530,59 @@ private fun ResetAuthenticatedApp(
                 resetViewModel.setAccountSheetVisible(false)
                 signOut(credentialManager = credentialManager, scope = scope)
             },
-            onDismiss = { resetViewModel.setAccountSheetVisible(false) },
+            onDismiss = {
+                privacyError = null
+                resetViewModel.setAccountSheetVisible(false)
+            },
+            isExportingData = isExportingData,
+            isDeletingAccount = isDeletingAccount,
+            privacyError = privacyError,
+            onExportData = {
+                privacyError = null
+                isExportingData = true
+                scope.launch {
+                    val result = trackerViewModel.exportAllUserDataJson()
+                    isExportingData = false
+                    result.fold(
+                        onSuccess = { json ->
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "application/json"
+                                putExtra(Intent.EXTRA_SUBJECT, "RESET Data Export")
+                                putExtra(Intent.EXTRA_TEXT, json)
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, "Export RESET data"))
+                            }.onFailure {
+                                privacyError = "No app available to share exported data."
+                            }
+                        },
+                        onFailure = { error ->
+                            privacyError = error.localizedMessage ?: "Failed to export data."
+                        },
+                    )
+                }
+            },
+            onDeleteAccount = {
+                privacyError = null
+                isDeletingAccount = true
+                reauthenticateAndDeleteAccount(
+                    context = context,
+                    credentialManager = credentialManager,
+                    scope = scope,
+                    deleteCloudData = trackerViewModel::deleteAllUserData,
+                    onSuccess = {
+                        isDeletingAccount = false
+                        resetViewModel.setAccountSheetVisible(false)
+                    },
+                    onError = { message ->
+                        isDeletingAccount = false
+                        privacyError = message
+                    },
+                    onCancelled = {
+                        isDeletingAccount = false
+                    },
+                )
+            },
         )
     }
 }

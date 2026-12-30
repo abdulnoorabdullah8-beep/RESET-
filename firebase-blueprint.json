@@ -107,6 +107,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["dateKey", "bedtimeHour", "bedtimeMinute", "wakeHour", "wakeMinute", "durationMinutes", "createdAt", "updatedAt"]
+    },
+    "DeepFocusSession": {
+      "title": "DeepFocusSession",
+      "description": "Completed or interrupted Deep Focus session history (package IDs only, no app labels or permission grants).",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "description": "UUID matching document ID." },
+        "userId": { "type": "string", "description": "Owner Firebase UID." },
+        "dateKey": { "type": "string", "description": "Local ISO date YYYY-MM-DD." },
+        "startTimestamp": { "type": "string", "format": "date-time" },
+        "endTimestamp": { "type": "string", "format": "date-time" },
+        "durationMinutes": { "type": "integer", "description": "Actual focused minutes (1-720)." },
+        "targetDurationMinutes": { "type": "integer", "description": "Planned duration in minutes (1-720)." },
+        "selectedAppCount": { "type": "integer", "description": "Count matching selectedPackages.size()." },
+        "selectedPackages": { "type": "array", "description": "Selected package IDs only (max 200)." },
+        "status": { "type": "string", "enum": ["COMPLETED", "INTERRUPTED", "CANCELLED"] },
+        "callsOnlyEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "dateKey", "startTimestamp", "endTimestamp", "durationMinutes", "targetDurationMinutes", "selectedAppCount", "selectedPackages", "status", "callsOnlyEnabled", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -137,6 +158,10 @@
     "/users/{userId}/sleep_logs/{sleepId}": {
       "schema": { "$ref": "#/entities/SleepLog" },
       "description": "Sleep sessions keyed by wake-up dateKey."
+    },
+    "/users/{userId}/deep_focus_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DeepFocusSession" },
+      "description": "Completed and interrupted Deep Focus sessions (package IDs only)."
     }
   }
 }

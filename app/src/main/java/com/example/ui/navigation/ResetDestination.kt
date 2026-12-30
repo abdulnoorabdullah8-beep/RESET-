@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
@@ -57,6 +59,14 @@ enum class ResetDestination(
         subtitleRes = R.string.career_subtitle,
         selectedIcon = Icons.Rounded.Terminal,
         unselectedIcon = Icons.Outlined.Terminal,
+        phaseBadgeRes = null,
+    ),
+    DeepFocus(
+        route = "deep_focus",
+        labelRes = R.string.nav_deep_focus,
+        subtitleRes = R.string.deep_focus_subtitle,
+        selectedIcon = Icons.Rounded.Shield,
+        unselectedIcon = Icons.Outlined.Shield,
         phaseBadgeRes = null,
     ),
     Fitness(

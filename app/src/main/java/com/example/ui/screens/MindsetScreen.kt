@@ -30,6 +30,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +48,7 @@ import com.example.data.model.ResetDateUtils
 import com.example.ui.components.PhaseTag
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.state.rememberTodayDateKey
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -65,7 +67,7 @@ fun MindsetScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBack)
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
+    val todayKey = rememberTodayDateKey()
     val todayEntry = remember(entries, todayKey) { entries.firstOrNull { it.dateKey == todayKey } }
     val recentHistory = remember(entries) { entries.sortedByDescending { it.dateKey }.take(10) }
 
@@ -139,6 +141,7 @@ fun MindsetScreen(
                             val selected = selectedMood == mood
                             Surface(
                                 modifier = Modifier
+                                    .minimumInteractiveComponentSize()
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { selectedMood = mood }
                                     .testTag("mood_${mood.name.lowercase()}"),
@@ -272,12 +275,24 @@ fun MindsetScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        if (!entry.wentWellNote.isNullOrBlank()) {
+                        val noteSections = listOfNotNull(
+                            entry.wentWellNote?.takeIf { it.isNotBlank() }?.let { "Went well" to it },
+                            entry.improvementNote?.takeIf { it.isNotBlank() }?.let { "Improve" to it },
+                            entry.overthinkingNote?.takeIf { it.isNotBlank() }?.let { "Overthinking" to it },
+                            entry.comparisonNote?.takeIf { it.isNotBlank() }?.let { "Comparison" to it },
+                            entry.reflectionNote?.takeIf { it.isNotBlank() }?.let { "Reflection" to it },
+                        )
+                        noteSections.forEach { (heading, body) ->
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = entry.wentWellNote,
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = heading.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = body,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }

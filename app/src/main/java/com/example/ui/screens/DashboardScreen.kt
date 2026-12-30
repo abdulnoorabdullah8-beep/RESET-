@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -54,14 +55,17 @@ import com.example.data.model.MoodOption
 import com.example.data.model.ResetDateUtils
 import com.example.data.model.SleepLog
 import com.example.data.model.StudySession
+import com.example.data.model.TrackerSyncBanner
 import com.example.ui.components.DailyProgressRing
 import com.example.ui.components.DashboardMetricTile
 import com.example.ui.components.ResetCard
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.components.SyncStatusBannerCard
 import com.example.ui.components.SyncStatusChip
 import com.example.ui.navigation.ResetDestination
 import com.example.ui.state.ProfileUiState
 import com.example.ui.state.ResetUiState
+import com.example.ui.state.rememberTodayDateKey
 
 @Composable
 fun DashboardScreen(
@@ -78,9 +82,11 @@ fun DashboardScreen(
     onOpenAccountSheet: () -> Unit,
     modifier: Modifier = Modifier,
     isPreview: Boolean = false,
+    syncBanner: TrackerSyncBanner? = null,
+    onRetrySync: () -> Unit = {},
 ) {
-    val todayKey = remember { ResetDateUtils.todayDateKey() }
-    val todayIso = remember { ResetDateUtils.isoDayOfWeek() }
+    val todayKey = rememberTodayDateKey()
+    val todayIso = remember(todayKey) { ResetDateUtils.isoDayOfWeekForDateKey(todayKey) }
     val completedKeys = remember(completions) { completions.map { "${it.habitId}_${it.dateKey}" }.toSet() }
     val dueToday = remember(habits, todayIso) {
         habits.filter { it.active && it.scheduleDays.any { d -> d.toInt() == todayIso } }
@@ -159,6 +165,15 @@ fun DashboardScreen(
                 }
             }
 
+            if (!isPreview && syncBanner != null && (syncBanner.errorKind != null || syncBanner.isLoading || syncBanner.isOfflineCache || syncBanner.hasPendingWrites)) {
+                item {
+                    SyncStatusBannerCard(
+                        banner = syncBanner,
+                        onRetry = onRetrySync,
+                    )
+                }
+            }
+
             // Hero Daily Overview Card
             item {
                 Surface(
@@ -233,9 +248,10 @@ fun DashboardScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
+                                .minimumInteractiveComponentSize()
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { onNavigate(ResetDestination.Habits) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                         )
                     }
                     Spacer(modifier = Modifier.height(10.dp))

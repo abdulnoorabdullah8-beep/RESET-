@@ -2,6 +2,7 @@ package com.example.data.firestore
 
 import android.util.Log
 import com.example.BuildConfig
+import com.example.data.model.SyncFailureKind
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -17,10 +18,29 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+fun classifySyncFailure(exception: Throwable): SyncFailureKind {
+    val causes = generateSequence(exception) { it.cause }
+    val firestoreError = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+    return when (firestoreError?.code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED -> SyncFailureKind.PERMISSION_DENIED
+        FirebaseFirestoreException.Code.UNAUTHENTICATED -> SyncFailureKind.AUTH_EXPIRED
+        FirebaseFirestoreException.Code.UNAVAILABLE,
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED -> SyncFailureKind.NETWORK_OFFLINE
+        else -> if (exception is IllegalStateException &&
+            exception.message?.contains("sign in", ignoreCase = true) == true
+        ) {
+            SyncFailureKind.AUTH_EXPIRED
+        } else {
+            SyncFailureKind.UNKNOWN
+        }
+    }
+}
+
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
     path: String?,
+    auth: FirebaseAuth? = runCatching { FirebaseAuth.getInstance() }.getOrNull(),
 ): String {
     val causes = generateSequence(exception) { it.cause }
     val firestoreError = causes.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
@@ -30,7 +50,7 @@ fun handleFirestoreError(
 
     // Redact PII (email, full UID, provider metadata) in release builds.
     val errorInfoJson = if (BuildConfig.DEBUG) {
-        val currentUser = FirebaseAuth.getInstance().currentUser
+        val currentUser = auth?.currentUser
         val providerInfoList = currentUser?.providerData?.map { provider ->
             JSONObject().apply {
                 put("providerId", provider.providerId)
