@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile, sync anchor, and personal goal settings for RESET.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase user UID matching document ID." },
+        "displayName": { "type": "string", "description": "Display name (1-100 chars, non-whitespace)." },
+        "email": { "type": "string", "description": "Optional Google account email (<=200 chars), matching auth token." },
+        "photoUrl": { "type": "string", "description": "Optional https:// photo URL (<=500 chars)." },
+        "sleepGoalMinutes": { "type": "integer", "description": "Daily sleep goal in minutes (60-960)." },
+        "dailyStudyGoalMinutes": { "type": "integer", "description": "Daily DevOps study goal in minutes (0-720)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Immutable creation timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "sleepGoalMinutes", "dailyStudyGoalMinutes", "createdAt", "updatedAt"]
+    },
+    "Habit": {
+      "title": "Habit",
+      "description": "User-defined routine habit with daily or selected-day schedule.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Habit title (1-80 chars, non-whitespace)." },
+        "notes": { "type": "string", "description": "Optional short note (<=300 chars)." },
+        "scheduleDays": { "type": "array", "description": "ISO weekdays 1 (Mon) to 7 (Sun), 1-7 items." },
+        "active": { "type": "boolean", "description": "Whether habit is currently active." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "scheduleDays", "active", "createdAt", "updatedAt"]
+    },
+    "HabitCompletion": {
+      "title": "HabitCompletion",
+      "description": "Deterministic completion record keyed by {habitId}_{dateKey} preventing duplicate completions.",
+      "type": "object",
+      "properties": {
+        "habitId": { "type": "string", "description": "ID of the completed habit." },
+        "dateKey": { "type": "string", "description": "Local ISO date YYYY-MM-DD." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["habitId", "dateKey", "createdAt"]
+    },
+    "MindsetEntry": {
+      "title": "MindsetEntry",
+      "description": "Private daily mood check-in, confidence score, and reflection journal keyed by YYYY-MM-DD.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "Local ISO date YYYY-MM-DD matching document ID." },
+        "mood": { "type": "string", "enum": ["GREAT", "STEADY", "LOW", "STRESSED", "ANXIOUS"] },
+        "confidenceScore": { "type": "integer", "description": "Confidence rating 1-10." },
+        "overthinkingNote": { "type": "string", "description": "Optional note (<=1500 chars)." },
+        "comparisonNote": { "type": "string", "description": "Optional note (<=1500 chars)." },
+        "wentWellNote": { "type": "string", "description": "Optional note (<=1500 chars)." },
+        "improvementNote": { "type": "string", "description": "Optional note (<=1500 chars)." },
+        "reflectionNote": { "type": "string", "description": "Optional note (<=2000 chars)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "mood", "confidenceScore", "createdAt", "updatedAt"]
+    },
+    "StudySession": {
+      "title": "StudySession",
+      "description": "Focused DevOps learning session logged via timer or manual entry.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "Local ISO date YYYY-MM-DD." },
+        "topic": { "type": "string", "description": "Topic studied (1-120 chars)." },
+        "durationMinutes": { "type": "integer", "description": "Focused minutes (1-720)." },
+        "notes": { "type": "string", "description": "Optional learning notes (<=2000 chars)." },
+        "lessonCompleted": { "type": "boolean", "description": "Whether a lesson was completed." },
+        "source": { "type": "string", "enum": ["TIMER", "MANUAL"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "topic", "durationMinutes", "lessonCompleted", "source", "createdAt", "updatedAt"]
+    },
+    "FitnessLog": {
+      "title": "FitnessLog",
+      "description": "Daily walking or workout activity log.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "Local ISO date YYYY-MM-DD." },
+        "activityType": { "type": "string", "enum": ["WALK", "STRENGTH", "CARDIO", "MOBILITY", "OTHER"] },
+        "title": { "type": "string", "description": "Activity label (1-80 chars)." },
+        "durationMinutes": { "type": "integer", "description": "Duration in minutes (1-480)." },
+        "distanceKm": { "type": "number", "description": "Optional distance in km (0-200)." },
+        "notes": { "type": "string", "description": "Optional notes (<=500 chars)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "activityType", "title", "durationMinutes", "createdAt", "updatedAt"]
+    },
+    "SleepLog": {
+      "title": "SleepLog",
+      "description": "Daily sleep session keyed by wake-up date YYYY-MM-DD with cross-midnight duration.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "description": "Wake-up date YYYY-MM-DD matching document ID." },
+        "bedtimeHour": { "type": "integer", "description": "0-23" },
+        "bedtimeMinute": { "type": "integer", "description": "0-59" },
+        "wakeHour": { "type": "integer", "description": "0-23" },
+        "wakeMinute": { "type": "integer", "description": "0-59" },
+        "durationMinutes": { "type": "integer", "description": "Total sleep minutes (1-1200)." },
+        "notes": { "type": "string", "description": "Optional note (<=500 chars)." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "bedtimeHour", "bedtimeMinute", "wakeHour", "wakeMinute", "durationMinutes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and daily goal settings."
+    },
+    "/users/{userId}/habits/{habitId}": {
+      "schema": { "$ref": "#/entities/Habit" },
+      "description": "User's custom habits."
+    },
+    "/users/{userId}/habit_completions/{completionId}": {
+      "schema": { "$ref": "#/entities/HabitCompletion" },
+      "description": "Daily habit completion records keyed deterministically by habitId_dateKey."
+    },
+    "/users/{userId}/mindset_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/MindsetEntry" },
+      "description": "Private daily mindset check-ins and reflection journals keyed by dateKey."
+    },
+    "/users/{userId}/study_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudySession" },
+      "description": "DevOps study sessions."
+    },
+    "/users/{userId}/fitness_logs/{logId}": {
+      "schema": { "$ref": "#/entities/FitnessLog" },
+      "description": "Walking and workout logs."
+    },
+    "/users/{userId}/sleep_logs/{sleepId}": {
+      "schema": { "$ref": "#/entities/SleepLog" },
+      "description": "Sleep sessions keyed by wake-up dateKey."
+    }
+  }
+}

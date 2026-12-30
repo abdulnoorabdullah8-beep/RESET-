@@ -1,0 +1,6 @@
+{
+  "name": "RESET",
+  "description": "Personal life reset and accountability system with dark minimalist design and planned cross-device Firebase sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

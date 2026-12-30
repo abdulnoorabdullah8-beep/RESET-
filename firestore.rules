@@ -1,0 +1,331 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null
+        && (!('firebase' in request.auth.token)
+            || !('sign_in_provider' in request.auth.token.firebase)
+            || request.auth.token.firebase.sign_in_provider != 'anonymous');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidNonBlankString(value, maxLen) {
+      return value is string && value.size() >= 1 && value.size() <= maxLen && value.matches('.*\\S.*');
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 3
+        && email.size() <= 200
+        && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isValidHttpsUrl(url) {
+      return url is string
+        && url.size() >= 8
+        && url.size() <= 500
+        && url.matches('^https://[^\\s]+$');
+    }
+
+    // ---- Validation helpers ----
+
+    function isValidUserProfile(data) {
+      return data.userId is string
+        && data.userId == request.auth.uid
+        && isValidNonBlankString(data.displayName, 100)
+        && (!('email' in data) || (
+          isValidEmail(data.email)
+          && (!('email' in request.auth.token) || data.email == request.auth.token.email)
+        ))
+        && (!('photoUrl' in data) || isValidHttpsUrl(data.photoUrl))
+        && data.sleepGoalMinutes is int
+        && data.sleepGoalMinutes >= 60
+        && data.sleepGoalMinutes <= 960
+        && data.dailyStudyGoalMinutes is int
+        && data.dailyStudyGoalMinutes >= 0
+        && data.dailyStudyGoalMinutes <= 720
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHabit(data) {
+      return isValidNonBlankString(data.title, 80)
+        && isValidOptionalString(data, 'notes', 300)
+        && data.scheduleDays is list
+        && data.scheduleDays.size() >= 1
+        && data.scheduleDays.size() <= 7
+        && data.scheduleDays.hasOnly([1, 2, 3, 4, 5, 6, 7])
+        && data.active is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHabitCompletion(data, completionId) {
+      return isValidId(data.habitId)
+        && isValidDateKey(data.dateKey)
+        && completionId == (data.habitId + '_' + data.dateKey)
+        && isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMindsetEntry(data, entryId) {
+      return isValidDateKey(data.dateKey)
+        && entryId == data.dateKey
+        && data.mood is string
+        && data.mood in ['GREAT', 'STEADY', 'LOW', 'STRESSED', 'ANXIOUS']
+        && data.confidenceScore is int
+        && data.confidenceScore >= 1
+        && data.confidenceScore <= 10
+        && isValidOptionalString(data, 'overthinkingNote', 1500)
+        && isValidOptionalString(data, 'comparisonNote', 1500)
+        && isValidOptionalString(data, 'wentWellNote', 1500)
+        && isValidOptionalString(data, 'improvementNote', 1500)
+        && isValidOptionalString(data, 'reflectionNote', 2000)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudySession(data) {
+      return isValidDateKey(data.dateKey)
+        && isValidNonBlankString(data.topic, 120)
+        && data.durationMinutes is int
+        && data.durationMinutes >= 1
+        && data.durationMinutes <= 720
+        && isValidOptionalString(data, 'notes', 2000)
+        && data.lessonCompleted is bool
+        && data.source is string
+        && data.source in ['TIMER', 'MANUAL']
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFitnessLog(data) {
+      return isValidDateKey(data.dateKey)
+        && data.activityType is string
+        && data.activityType in ['WALK', 'STRENGTH', 'CARDIO', 'MOBILITY', 'OTHER']
+        && isValidNonBlankString(data.title, 80)
+        && data.durationMinutes is int
+        && data.durationMinutes >= 1
+        && data.durationMinutes <= 480
+        && (!('distanceKm' in data) || (
+          (data.distanceKm is int || data.distanceKm is float)
+          && data.distanceKm >= 0
+          && data.distanceKm <= 200
+        ))
+        && isValidOptionalString(data, 'notes', 500)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSleepLog(data, sleepId) {
+      return isValidDateKey(data.dateKey)
+        && sleepId == data.dateKey
+        && data.bedtimeHour is int && data.bedtimeHour >= 0 && data.bedtimeHour <= 23
+        && data.bedtimeMinute is int && data.bedtimeMinute >= 0 && data.bedtimeMinute <= 59
+        && data.wakeHour is int && data.wakeHour >= 0 && data.wakeHour <= 23
+        && data.wakeMinute is int && data.wakeMinute >= 0 && data.wakeMinute <= 59
+        && data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 1200
+        && isValidOptionalString(data, 'notes', 500)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    // ---- Collection rules (strictly owner-isolated) ----
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasAll([
+          'userId', 'displayName', 'sleepGoalMinutes', 'dailyStudyGoalMinutes', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'photoUrl', 'sleepGoalMinutes', 'dailyStudyGoalMinutes', 'createdAt', 'updatedAt'
+        ])
+        && isValidUserProfile(incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'photoUrl', 'sleepGoalMinutes', 'dailyStudyGoalMinutes', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      // 1. Habits
+      match /habits/{habitId} {
+        allow get: if isOwner(userId) && isValidId(habitId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(habitId)
+          && incoming().keys().hasAll(['title', 'scheduleDays', 'active', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['title', 'notes', 'scheduleDays', 'active', 'createdAt', 'updatedAt'])
+          && isValidHabit(incoming());
+
+        allow update: if isOwner(userId)
+          && isValidId(habitId)
+          && isValidHabit(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'notes', 'scheduleDays', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(habitId);
+      }
+
+      // 2. Habit Completions (deterministic ID prevents duplicates)
+      match /habit_completions/{completionId} {
+        allow get: if isOwner(userId) && isValidId(completionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(completionId)
+          && incoming().keys().hasAll(['habitId', 'dateKey', 'createdAt'])
+          && incoming().keys().hasOnly(['habitId', 'dateKey', 'createdAt'])
+          && isValidHabitCompletion(incoming(), completionId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(completionId);
+      }
+
+      // 3. Mindset Entries (private journal keyed by dateKey)
+      match /mindset_entries/{entryId} {
+        allow get: if isOwner(userId) && isValidDateKey(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidDateKey(entryId)
+          && incoming().keys().hasAll(['dateKey', 'mood', 'confidenceScore', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly([
+            'dateKey', 'mood', 'confidenceScore', 'overthinkingNote', 'comparisonNote',
+            'wentWellNote', 'improvementNote', 'reflectionNote', 'createdAt', 'updatedAt'
+          ])
+          && isValidMindsetEntry(incoming(), entryId);
+
+        allow update: if isOwner(userId)
+          && isValidDateKey(entryId)
+          && isValidMindsetEntry(incoming(), entryId)
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mood', 'confidenceScore', 'overthinkingNote', 'comparisonNote',
+            'wentWellNote', 'improvementNote', 'reflectionNote', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidDateKey(entryId);
+      }
+
+      // 4. DevOps Study Sessions
+      match /study_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(sessionId)
+          && incoming().keys().hasAll(['dateKey', 'topic', 'durationMinutes', 'lessonCompleted', 'source', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['dateKey', 'topic', 'durationMinutes', 'notes', 'lessonCompleted', 'source', 'createdAt', 'updatedAt'])
+          && isValidStudySession(incoming());
+
+        allow update: if isOwner(userId)
+          && isValidId(sessionId)
+          && isValidStudySession(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dateKey', 'topic', 'durationMinutes', 'notes', 'lessonCompleted', 'source', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      // 5. Fitness Logs
+      match /fitness_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidId(logId)
+          && incoming().keys().hasAll(['dateKey', 'activityType', 'title', 'durationMinutes', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['dateKey', 'activityType', 'title', 'durationMinutes', 'distanceKm', 'notes', 'createdAt', 'updatedAt'])
+          && isValidFitnessLog(incoming());
+
+        allow update: if isOwner(userId)
+          && isValidId(logId)
+          && isValidFitnessLog(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'dateKey', 'activityType', 'title', 'durationMinutes', 'distanceKm', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // 6. Sleep Logs (keyed by wake-up dateKey)
+      match /sleep_logs/{sleepId} {
+        allow get: if isOwner(userId) && isValidDateKey(sleepId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId)
+          && isValidDateKey(sleepId)
+          && incoming().keys().hasAll([
+            'dateKey', 'bedtimeHour', 'bedtimeMinute', 'wakeHour', 'wakeMinute',
+            'durationMinutes', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'dateKey', 'bedtimeHour', 'bedtimeMinute', 'wakeHour', 'wakeMinute',
+            'durationMinutes', 'notes', 'createdAt', 'updatedAt'
+          ])
+          && isValidSleepLog(incoming(), sleepId);
+
+        allow update: if isOwner(userId)
+          && isValidDateKey(sleepId)
+          && isValidSleepLog(incoming(), sleepId)
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'bedtimeHour', 'bedtimeMinute', 'wakeHour', 'wakeMinute', 'durationMinutes', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidDateKey(sleepId);
+      }
+    }
+  }
+}
